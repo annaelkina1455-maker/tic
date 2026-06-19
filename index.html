@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>МГТУ — AR-гид: Аквариум коворкинга библиотеки (2D)</title>
+
+  <script src="https://cdn.jsdelivr.net/gh/aframevr/aframe@1.6.0/dist/aframe-master.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@master/aframe/build/aframe-ar.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --mgtu-dark-blue: #0B2A4A;
+      --mgtu-white: #FFFFFF;
+      --mgtu-accent: #4FA8D8;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: 'Inter', system-ui, sans-serif;
+      overflow: hidden;
+    }
+
+    a-scene { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; }
+
+    .logo-badge {
+      position: fixed; top: 16px; left: 16px; width: 60px; height: 60px;
+      z-index: 30; background: var(--mgtu-white); border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); overflow: hidden;
+    }
+    .logo-badge img { width: 80%; height: 80%; object-fit: contain; }
+    .logo-fallback { color: var(--mgtu-dark-blue); font-weight: 800; font-size: 0.8rem; letter-spacing: 0.5px; }
+
+    .info-card {
+      position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 24px);
+      width: min(92%, 380px); background: rgba(11, 42, 74, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.55); border-radius: 16px;
+      padding: 14px 18px; color: var(--mgtu-white);
+      opacity: 0; pointer-events: none; transition: opacity 0.4s ease, transform 0.4s ease;
+      z-index: 30; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+    }
+    .info-card.visible { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+    .info-card h2 { margin: 0 0 6px; font-size: 1.0rem; font-weight: 700; }
+    .info-card h2 .accent { color: var(--mgtu-accent); }
+    .info-card p { margin: 0; font-size: 0.85rem; line-height: 1.4; opacity: 0.95; }
+
+    .hint-badge {
+      position: fixed; bottom: 16px; right: 16px; background: rgba(11, 42, 74, 0.85);
+      color: var(--mgtu-white); padding: 8px 14px; border-radius: 20px; font-size: 0.78rem;
+      z-index: 30; transition: opacity 0.3s ease; border: 1px solid rgba(255, 255, 255, 0.3);
+    }
+    .hint-badge.hidden { opacity: 0; pointer-events: none; }
+
+    .aquarium {
+      position: fixed; left: 50%; top: 16vh; bottom: 20vh;
+      transform: translate(-50%, 16px);
+      width: min(90%, 380px);
+      background: rgba(79, 168, 216, 0.18);
+      border: 3px solid rgba(255, 255, 255, 0.85);
+      border-radius: 20px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.3);
+      overflow: hidden;
+      z-index: 15;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.4s ease, transform 0.4s ease;
+    }
+    .aquarium.visible { opacity: 1; transform: translate(-50%, 0); }
+
+    .aq-sand { position: absolute; left: 0; right: 0; bottom: 0; height: 9%; background: #E8D9B5; }
+
+    .aq-plaque {
+      position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+      background: var(--mgtu-dark-blue); color: #fff; padding: 7px 16px;
+      border-radius: 10px; text-align: center; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+      z-index: 2;
+    }
+    .aq-plaque .t { font-weight: 800; font-size: 14px; letter-spacing: 0.4px; }
+    .aq-plaque .s { font-size: 9px; opacity: 0.9; margin-top: 1px; }
+
+    .aq-bubble {
+      position: absolute; bottom: 10%; width: 7px; height: 7px; border-radius: 50%;
+      background: rgba(255, 255, 255, 0.65);
+      animation: aq-rise linear infinite;
+    }
+    @keyframes aq-rise {
+      0%   { transform: translateY(0); opacity: 0.7; }
+      100% { transform: translateY(-78%); opacity: 0; }
+    }
+
+    .fish-track { position: absolute; width: 100%; }
+    .fish-bob { animation: aq-bob ease-in-out infinite alternate; }
+    @keyframes aq-bob { from { transform: translateY(0); } to { transform: translateY(8px); } }
+    .fish-swim svg { display: block; }
+
+    @keyframes aq-swimA {
+      0%   { left: 4%;  transform: scaleX(1); }
+      48%  { left: 60%; transform: scaleX(1); }
+      50%  { left: 60%; transform: scaleX(-1); }
+      98%  { left: 4%;  transform: scaleX(-1); }
+      100% { left: 4%;  transform: scaleX(1); }
+    }
+    @keyframes aq-swimB {
+      0%   { left: 56%; transform: scaleX(-1); }
+      48%  { left: 4%;  transform: scaleX(-1); }
+      50%  { left: 4%;  transform: scaleX(1); }
+      98%  { left: 56%; transform: scaleX(1); }
+      100% { left: 56%; transform: scaleX(-1); }
+    }
+
+    /* ---------- ВОДОРОСЛИ ---------- */
+    .weed { position: absolute; bottom: 7%; transform-origin: bottom center; }
+    .weed svg { display: block; }
+    @keyframes aq-sway {
+      from { transform: rotate(calc(-1 * var(--amp, 7deg))); }
+      to   { transform: rotate(var(--amp, 7deg)); }
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="logo-badge">
+    <img src="logo.png" alt="Логотип МГТУ"
+         onerror="this.parentElement.innerHTML='<span class=&quot;logo-fallback&quot;>МГТУ</span>'">
+  </div>
+
+  <div class="info-card" id="info-card">
+    <h2>Аквариум <span class="accent">коворкинга библиотеки</span></h2>
+    <p>
+      Часть уютной зоны отдыха библиотеки МГТУ — современного пространства
+      с мультимедийными возможностями для чтения, учёбы и проектной работы.
+    </p>
+  </div>
+
+  <div class="hint-badge" id="hint">Наведите камеру на маркер</div>
+
+  <div class="aquarium" id="aquarium">
+    <div class="aq-plaque"><div class="t">МГТУ</div><div class="s">Коворкинг библиотеки</div></div>
+    <div class="aq-sand"></div>
+    <div id="weed-container"></div>
+    <div class="aq-bubble" style="left:14%; animation-duration:3.2s;"></div>
+    <div class="aq-bubble" style="left:46%; animation-duration:2.6s; animation-delay:0.8s; width:5px; height:5px;"></div>
+    <div class="aq-bubble" style="left:78%; animation-duration:3.6s; animation-delay:1.6s;"></div>
+    <div id="fish-container"></div>
+  </div>
+
+  <a-scene
+    embedded
+    arjs="sourceType: webcam; debugUIEnabled: false; detectionMode: mono_and_matrix;"
+    vr-mode-ui="enabled: false"
+  >
+    <a-marker preset="hiro" marker-handler></a-marker>
+    <a-entity camera></a-entity>
+  </a-scene>
+
+  <script>
+    var FISH = [
+      { top: 16, anim: 'aq-swimA', duration: 9,  delay: 0,   scale: 1.0,  body: '#0B2A4A', belly: '#FFFFFF', fin: '#4FA8D8' },
+      { top: 33, anim: 'aq-swimB', duration: 7,  delay: 0.4, scale: 0.85, body: '#FFFFFF', belly: '#E6F1FB', fin: '#0B2A4A' },
+      { top: 50, anim: 'aq-swimA', duration: 11, delay: 1.2, scale: 1.15, body: '#4FA8D8', belly: '#FFFFFF', fin: '#0B2A4A' },
+      { top: 67, anim: 'aq-swimB', duration: 8,  delay: 0.7, scale: 0.75, body: '#0B2A4A', belly: '#FFFFFF', fin: '#FFFFFF' },
+      { top: 84, anim: 'aq-swimA', duration: 6.5,delay: 1.6, scale: 0.65, body: '#FFFFFF', belly: '#E6F1FB', fin: '#4FA8D8' }
+    ];
+
+    var FISH_SVG =
+      '<svg viewBox="0 0 200 115" style="overflow:visible">' +
+      '<defs><clipPath id="CLIP_ID"><path d="M50,65 C80,25 150,25 185,65 C150,105 80,105 50,65 Z"/></clipPath></defs>' +
+      '<path d="M50,65 L12,38 C24,48 32,57 42,63 Z" fill="FIN"/>' +
+      '<path d="M50,65 L12,92 C24,82 32,73 42,67 Z" fill="FIN"/>' +
+      '<path d="M110,78 C100,95 80,98 70,90 C85,88 100,84 110,78 Z" fill="FIN"/>' +
+      '<path d="M50,65 C80,25 150,25 185,65 C150,105 80,105 50,65 Z" fill="BODY" stroke="#04101c" stroke-width="2.5" stroke-opacity="0.25"/>' +
+      '<ellipse cx="130" cy="82" rx="50" ry="18" fill="BELLY" clip-path="url(#CLIP_ID)"/>' +
+      '<ellipse cx="118" cy="42" rx="30" ry="15" fill="#FFFFFF" opacity="0.25" clip-path="url(#CLIP_ID)"/>' +
+      '<path d="M70,52 C78,48 86,48 94,52" stroke="#04101c" stroke-width="1.6" fill="none" opacity="0.16" clip-path="url(#CLIP_ID)"/>' +
+      '<path d="M85,40 C93,36 101,36 109,40" stroke="#04101c" stroke-width="1.6" fill="none" opacity="0.16" clip-path="url(#CLIP_ID)"/>' +
+      '<path d="M118,28 C128,4 145,4 152,26 C140,20 128,20 118,28 Z" fill="FIN"/>' +
+      '<path d="M150,40 C144,50 144,60 150,70" stroke="#061c30" stroke-width="3" fill="none" opacity="0.3"/>' +
+      '<circle cx="158" cy="48" r="9" fill="#FFFFFF"/>' +
+      '<circle cx="161" cy="48" r="4.5" fill="#111111"/>' +
+      '<circle cx="159" cy="45" r="2" fill="#FFFFFF"/>' +
+      '</svg>';
+
+    function buildFish() {
+      var container = document.getElementById('fish-container');
+
+      FISH.forEach(function (f, i) {
+        var track = document.createElement('div');
+        track.className = 'fish-track';
+        track.style.top = f.top + '%';
+        track.style.animation = f.anim + ' ' + f.duration + 's linear infinite';
+        track.style.animationDelay = f.delay + 's';
+
+        var bob = document.createElement('div');
+        bob.className = 'fish-bob';
+        bob.style.animationDuration = (1.1 + Math.random() * 0.6) + 's';
+
+        var wrap = document.createElement('div');
+        wrap.className = 'fish-swim';
+        wrap.style.width = (90 * f.scale) + 'px';
+        var clipId = 'fishClip' + i;
+        wrap.innerHTML = FISH_SVG
+          .replace('CLIP_ID', clipId).replace('#CLIP_ID', '#' + clipId)
+          .split('BODY').join(f.body)
+          .split('BELLY').join(f.belly)
+          .split('FIN').join(f.fin);
+
+        bob.appendChild(wrap);
+        track.appendChild(bob);
+        container.appendChild(track);
+      });
+    }
+
+    buildFish();
+
+    // ------------------------------------------------------------
+    // ВОДОРОСЛИ — два кустика по краям аквариума, каждый из 3 листьев
+    // left     — горизонтальное положение, % от ширины аквариума
+    // height   — высота листа, px
+    // width    — ширина листа, px
+    // color    — цвет
+    // duration — за сколько секунд лист делает полное покачивание
+    // delay    — задержка старта, чтобы листья качались не в такт
+    // amp      — амплитуда покачивания, градусы
+    // ------------------------------------------------------------
+    var WEEDS = [
+      { left: 6,  height: 90,  width: 16, color: '#0B5C46', duration: 3.4, delay: 0,    amp: 6 },
+      { left: 12, height: 130, width: 18, color: '#0F6E56', duration: 4.0, delay: 0.5,  amp: 8 },
+      { left: 18, height: 75,  width: 14, color: '#127A5E', duration: 2.8, delay: 1.0,  amp: 5 },
+
+      { left: 80, height: 110, width: 17, color: '#0F6E56', duration: 3.8, delay: 0.3,  amp: 7 },
+      { left: 87, height: 70,  width: 14, color: '#0B5C46', duration: 3.0, delay: 0.9,  amp: 6 },
+      { left: 93, height: 95,  width: 15, color: '#127A5E', duration: 3.5, delay: 1.4,  amp: 8 }
+    ];
+
+    function buildWeeds() {
+      var container = document.getElementById('weed-container');
+
+      WEEDS.forEach(function (w) {
+        var weed = document.createElement('div');
+        weed.className = 'weed';
+        weed.style.left = w.left + '%';
+        weed.style.setProperty('--amp', w.amp + 'deg');
+        weed.style.animation = 'aq-sway ' + w.duration + 's ease-in-out infinite alternate';
+        weed.style.animationDelay = w.delay + 's';
+        weed.innerHTML =
+          '<svg viewBox="0 0 20 100" width="' + w.width + '" height="' + w.height + '">' +
+          '<path d="M10,100 C6,70 14,50 7,20 C4,10 8,4 10,0 C12,4 16,10 13,20 C8,50 14,70 10,100 Z" fill="' + w.color + '"/>' +
+          '</svg>';
+        container.appendChild(weed);
+      });
+    }
+
+    buildWeeds();
+
+    AFRAME.registerComponent('marker-handler', {
+      init: function () {
+        var infoCard = document.getElementById('info-card');
+        var hint = document.getElementById('hint');
+        var aquarium = document.getElementById('aquarium');
+
+        this.el.addEventListener('markerFound', function () {
+          infoCard.classList.add('visible');
+          aquarium.classList.add('visible');
+          hint.classList.add('hidden');
+        });
+
+        this.el.addEventListener('markerLost', function () {
+          infoCard.classList.remove('visible');
+          aquarium.classList.remove('visible');
+          hint.classList.remove('hidden');
+        });
+      }
+    });
+  </script>
+
+</body>
+</html>
